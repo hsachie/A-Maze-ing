@@ -217,7 +217,7 @@ class MazeGenerator:
             cells.append((x, y))
         return cells
 
-    def _is_dead_end(self, x: int, y: int) -> bool:
+    def _dead_end(self, x: int, y: int) -> bool:
         """マス (x, y) が行き止まりか調べる(不完全迷路用).
 
         行き止まりとは、壁が3枚あるマスのこと。
@@ -230,8 +230,29 @@ class MazeGenerator:
             行き止まりなら True、そうでなければ False。
         """
         cell = self.grid[y][x]  # マスの値(壁の情報)を取り出す
-        walls = 0  # 壁の数
+        walls = 0
         for direction in (NORTH, EAST, SOUTH, WEST):
-            if cell & direction:  # その向きに壁があれば
-                walls += 1  # 1つ数える
-        return walls == 3  # 壁が3枚なら行き止まり
+            if cell & direction:
+                walls += 1
+        return walls == 3
+
+    def _open_area(self, x0: int, y0: int) -> bool:
+        """(x0, y0) を左上とする3×3が、開けた場所(中に壁がない)か調べる.
+
+        Args:
+            x0: 3×3の左上のマスの横の位置。
+            y0: 3×3の左上のマスの縦の位置。
+
+        Returns:
+            開けた場所なら True、そうでなければ False。
+        """
+        for y in range(y0, y0 + 3):
+            for x in range(x0, x0 + 3):
+                if not (0 <= x < self.width and 0 <= y < self.height):
+                    return False
+                cell = self.grid[y][x]
+                if x < x0 + 2 and cell & EAST:
+                    return False
+                if y < y0 + 2 and cell & SOUTH:
+                    return False
+        return True
