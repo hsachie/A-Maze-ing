@@ -27,6 +27,7 @@ class Config:
         exit: 出口の座標 (x, y)。
         output_file: 出力ファイル名。
         perfect: 完全迷路にするか。
+        seed: 乱数のシード。指定がなければ None。
     """
 
     width: int
@@ -35,6 +36,7 @@ class Config:
     exit: tuple[int, int]
     output_file: str
     perfect: bool
+    seed: int | None = None
 
 
 def read_pairs(path: str) -> dict[str, str]:
@@ -170,6 +172,7 @@ def load_config(path: str) -> Config:
         exit=parse_coord("EXIT", pairs["EXIT"]),
         output_file=pairs["OUTPUT_FILE"],
         perfect=parse_bool("PERFECT", pairs["PERFECT"]),
+        seed=parse_int("SEED", pairs["SEED"]) if "SEED" in pairs else None,
     )
     if config.width < 1 or config.height < 1:
         raise ConfigError("WIDTH と HEIGHT は 1 以上にしてください")

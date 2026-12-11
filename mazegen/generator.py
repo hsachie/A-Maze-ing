@@ -20,6 +20,7 @@ class MazeGenerator:
         entry: tuple[int, int] | None = None,
         exit: tuple[int, int] | None = None,
         seed: int | None = None,
+        perfect: bool = True,
     ) -> None:
         """空の迷路(全部のマスに壁がある)を作る.
 
@@ -29,6 +30,7 @@ class MazeGenerator:
             entry: 入口の座標 (x, y)。省略すると左上。
             exit: 出口の座標 (x, y)。省略すると右下。
             seed: 乱数のシード。同じ数字なら、同じ迷路ができる。
+            perfect: True なら完全迷路(ループなし)。False なら行き止まりをなくす。
 
         Raises:
             ValueError: 入口か出口が迷路の外にある、または同じ場所の場合。
@@ -44,6 +46,7 @@ class MazeGenerator:
             raise ValueError("入口と出口は別の座標にしてください")
         self.solution = ""  # 最短の道("ESSE" のような文字)
         self.seed = seed
+        self.perfect = perfect
         self._rng = random.Random(seed)
         self.grid: list[list[int]] = [
             [ALL_WALLS] * width for _ in range(height)
@@ -67,6 +70,8 @@ class MazeGenerator:
             else:
                 # 行き止まり:1つ前のマスに戻る
                 stack.pop()
+        if not self.perfect:
+            self._remove_dead_ends()
         self.solution = self.solve()
 
     def solve(self) -> str:
@@ -217,42 +222,104 @@ class MazeGenerator:
             cells.append((x, y))
         return cells
 
-    def _dead_end(self, x: int, y: int) -> bool:
-        """マス (x, y) が行き止まりか調べる(不完全迷路用).
-
-        行き止まりとは、壁が3枚あるマスのこと。
+    def _wall_count(self, x: int, y: int) -> int:
+        """マス (x, y) の、壁の枚数を数える.
 
         Args:
             x: マスの横の位置。
             y: マスの縦の位置。
 
         Returns:
-            行き止まりなら True、そうでなければ False。
+            壁の枚数(0〜4)。
         """
-        cell = self.grid[y][x]  # マスの値(壁の情報)を取り出す
-        walls = 0
+        cell = self.grid[y][x]
+        wall = 0
         for direction in (NORTH, EAST, SOUTH, WEST):
             if cell & direction:
-                walls += 1
-        return walls == 3
+                wall += 1
+        return wall
 
-    def _open_area(self, x0: int, y0: int) -> bool:
-        """(x0, y0) を左上とする3×3が、開けた場所(中に壁がない)か調べる.
-
-        Args:
-            x0: 3×3の左上のマスの横の位置。
-            y0: 3×3の左上のマスの縦の位置。
+    def dead_end_cells(self) -> list[tuple[int, int]]:
+        """行き止まり(壁が3枚のマス)の座標を集める.
 
         Returns:
-            開けた場所なら True、そうでなければ False。
+            行き止まりのマスの座標のリスト。
         """
-        for y in range(y0, y0 + 3):
-            for x in range(x0, x0 + 3):
-                if not (0 <= x < self.width and 0 <= y < self.height):
+        found: list[tuple[int, int]] = []
+        for y in range(self.height):
+            for x in range(self.width):
+                if self._wall_count(x, y) == 3:
+                    found.append((x, y))
+        return found
+
+    def _is_open_block(self, x0: int, y0: int) -> bool:
+        """(x0, y0) を左上とする 3×3 が、広場(内側に壁がない)か調べる.
+
+        Args:
+            x0: 3×3 の左上の、横の位置。
+            y0: 3×3 の左上の、縦の位置。
+
+        Returns:
+            内側に壁が1枚もなければ True。
+        """
+        for y in (y0, y0 + 1, y0 + 2):
+            for x in (x0, x0 + 1, x0 + 2):
+                if x < x0 + 2 and self.grid[y][x] & EAST:
                     return False
-                cell = self.grid[y][x]
-                if x < x0 + 2 and cell & EAST:
-                    return False
-                if y < y0 + 2 and cell & SOUTH:
+                if y < y0 + 2 and self.grid[y][x] & SOUTH:
                     return False
         return True
+
+    def has_open_area(self) -> bool:
+        """迷路のどこかに、3×3 の広場があるか調べる.
+
+        3×3 のわくを、1マスずつずらしながら、全部の場所で調べる。
+
+        Returns:
+            広場が1つでもあれば True。
+        """
+        for y0 in range(self.height - 2):
+            for x0 in range(self.width - 2):
+                if self._is_open_block(x0, y0):
+                    return True
+        return False
+
+    def _closed_neighbours(self, x: int, y: int) -> list[tuple[int, int, int]]:
+        """壁で仕切られている、迷路の中の隣のマスを集める.
+
+        Args:
+            x: いるマスの横の位置。
+            y: いるマスの縦の位置。
+
+        Returns:
+            (向き, 隣の x, 隣の y) のリスト。
+        """
+        found: list[tuple[int, int, int]] = []
+        cell = self.grid[y][x]
+        if y > 0 and cell & NORTH:
+            found.append((NORTH, x, y - 1))
+        if x < self.width - 1 and cell & EAST:
+            found.append((EAST, x + 1, y))
+        if y < self.height - 1 and cell & SOUTH:
+            found.append((SOUTH, x, y + 1))
+        if x > 0 and cell & WEST:
+            found.append((WEST, x - 1, y))
+        return found
+
+    def _remove_dead_ends(self) -> None:
+        """行き止まりの壁を1枚ずつ壊して、行き止まりをなくす.
+
+        壊すと 3×3 の広場ができる壁は、壊さない。
+        """
+        for x, y in self.dead_end_cells():
+            if self._wall_count(x, y) != 3:
+                continue
+            choices = self._closed_neighbours(x, y)
+            self._rng.shuffle(choices)
+            for direction, nx, ny in choices:
+                saved = (self.grid[y][x], self.grid[ny][nx])
+                self.open_wall(x, y, direction)
+                if self.has_open_area():
+                    self.grid[y][x], self.grid[ny][nx] = saved
+                else:
+                    break
