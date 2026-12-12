@@ -92,6 +92,7 @@ class MazeGenerator:
 
     def generate(self) -> None:
         """42を囲む壁を残し、通路の全マスをつなぐ(穴掘り法)。"""
+        self._rng = random.Random(self.seed)
         self.grid = [[ALL_WALLS] * self.width for _ in range(self.height)]
         start = self.entry
         visited = {start} | self.pattern_cells
