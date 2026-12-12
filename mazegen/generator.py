@@ -54,6 +54,7 @@ class MazeGenerator:
 
     def generate(self) -> None:
         """壁を壊して、全部のマスに行ける迷路を作る(穴掘り法)."""
+        self._rng = random.Random(self.seed)
         self.grid = [[ALL_WALLS] * self.width for _ in range(self.height)]
         start = self.entry
         visited = {start}  # 行ったマス
