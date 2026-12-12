@@ -85,6 +85,12 @@ def main() -> int:
         seed=config.seed,
     )
     gen.generate()
+    if not gen.pattern_cells:
+        print(
+            "配置エラー: この迷路の大きさと入口・出口の位置では"
+            "「42」を配置できないため、省略します。",
+            file=sys.stderr,
+        )
     write_output(gen, config.output_file)
     interactive(gen, config.output_file)
     return 0

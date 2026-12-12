@@ -8,6 +8,13 @@ EAST = 2
 SOUTH = 4
 WEST = 8
 ALL_WALLS = NORTH | EAST | SOUTH | WEST  # 15
+PATTERN_42 = (
+    "#...###",
+    "#.....#",
+    "###.###",
+    "..#.#..",
+    "..#.###",
+)
 
 
 class MazeGenerator:
@@ -47,16 +54,47 @@ class MazeGenerator:
         self.solution = ""  # 最短の道("ESSE" のような文字)
         self.seed = seed
         self.perfect = perfect
+        self.pattern_cells = self._place_pattern()
         self._rng = random.Random(seed)
         self.grid: list[list[int]] = [
             [ALL_WALLS] * width for _ in range(height)
         ]
 
+    def _place_pattern(self) -> frozenset[tuple[int, int]]:
+        """周囲に通路を1マス確保し、入口と出口を避けて中央付近に42を置く。"""
+        width, height = len(PATTERN_42[0]), len(PATTERN_42)
+        max_x, max_y = self.width - width - 1, self.height - height - 1
+        if max_x < 1 or max_y < 1:
+            return frozenset()
+
+        centre = (self.width // 2, self.height // 2)
+        reserved = {self.entry, self.exit}
+        if not self.perfect:
+            reserved.add(centre)
+        origin = (centre[0] - width // 2, centre[1] - height // 2)
+        queue = deque([origin])
+        seen = {origin}
+        while queue:
+            left, top = queue.popleft()
+            cells = frozenset(
+                (left + x, top + y)
+                for y, row in enumerate(PATTERN_42)
+                for x, mark in enumerate(row) if mark == "#"
+            )
+            if cells.isdisjoint(reserved):
+                return cells
+            for x, y in ((left - 1, top), (left + 1, top),
+                         (left, top - 1), (left, top + 1)):
+                if 1 <= x <= max_x and 1 <= y <= max_y and (x, y) not in seen:
+                    seen.add((x, y))
+                    queue.append((x, y))
+        return frozenset()
+
     def generate(self) -> None:
-        """壁を壊して、全部のマスに行ける迷路を作る(穴掘り法)."""
+        """42を囲む壁を残し、通路の全マスをつなぐ(穴掘り法)。"""
         self.grid = [[ALL_WALLS] * self.width for _ in range(self.height)]
         start = self.entry
-        visited = {start}  # 行ったマス
+        visited = {start} | self.pattern_cells
         stack = [start]  # 戻る道
         while stack:
             x, y = stack[-1]  # いるマス(戻る道の一番後ろ)
@@ -178,7 +216,7 @@ class MazeGenerator:
             direction: 壊す壁の向き(NORTH, EAST, SOUTH, WEST)。
 
         Raises:
-            ValueError: 隣のマスが迷路の外にある場合。
+            ValueError: 外壁または42のマスの壁を指定した場合。
         """
         # 隣のマスの場所(nx, ny)と、隣で壊す壁の向き(opposite)を決める
         nx = x
@@ -197,6 +235,8 @@ class MazeGenerator:
             opposite = SOUTH
         if not (0 <= nx < self.width and 0 <= ny < self.height):
             raise ValueError("迷路の外の壁は壊せません")
+        if (x, y) in self.pattern_cells or (nx, ny) in self.pattern_cells:
+            raise ValueError("42のマスの壁は壊せません")
         if self.grid[y][x] & direction:
             self.grid[y][x] -= direction
         if self.grid[ny][nx] & opposite:
@@ -317,6 +357,8 @@ class MazeGenerator:
             choices = self._closed_neighbours(x, y)
             self._rng.shuffle(choices)
             for direction, nx, ny in choices:
+                if (nx, ny) in self.pattern_cells:
+                    continue
                 saved = (self.grid[y][x], self.grid[ny][nx])
                 self.open_wall(x, y, direction)
                 if self.has_open_area():

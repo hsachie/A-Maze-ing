@@ -45,6 +45,8 @@ def render_maze(
                 inside = paint("IN", ENTRY_COLOUR)
             elif (x, y) == gen.exit:
                 inside = paint("EX", EXIT_COLOUR)
+            elif (x, y) in gen.pattern_cells:
+                inside = "██"
             elif (x, y) in path:
                 inside = paint("**", PATH_COLOUR)
             else:
