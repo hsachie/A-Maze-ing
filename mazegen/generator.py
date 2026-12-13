@@ -65,29 +65,36 @@ class MazeGenerator:
         ]
 
     def _place_pattern(self) -> frozenset[tuple[int, int]]:
-        """周囲に通路を1マス確保し、入口と出口を避けて中央付近に42を置く。"""
-        if not self.perfect and self.height >= 9:
+        """中央付近に42を置き、余白を取れないときは端も試す。"""
+        patterns: list[tuple[str, ...]] = [PATTERN_42]
+        if not self.perfect:
             # 「2」のくぼみを2マス幅にすると、その中でも折り返せる。
             top, upper, middle, lower, bottom = PATTERN_42
             tall = (top, upper, upper, middle, lower, lower, bottom)
-            cells = self._fit_pattern(tall)
-            if cells:
-                return cells
-        return self._fit_pattern(PATTERN_42)
+            patterns.insert(0, tall)
+        for margin in (1, 0):
+            for pattern in patterns:
+                cells = self._fit_pattern(pattern, margin)
+                if cells:
+                    return cells
+        return frozenset()
 
     def _fit_pattern(
-        self, pattern: tuple[str, ...]
+        self, pattern: tuple[str, ...], margin: int
     ) -> frozenset[tuple[int, int]]:
         """指定した字形が収まる位置を中央から順に探す。"""
         width, height = len(pattern[0]), len(pattern)
-        max_x, max_y = self.width - width - 1, self.height - height - 1
-        if max_x < 1 or max_y < 1:
+        max_x = self.width - width - margin
+        max_y = self.height - height - margin
+        if max_x < margin or max_y < margin:
             return frozenset()
 
         centre = (self.width // 2, self.height // 2)
         reserved = {self.entry, self.exit}
         if not self.perfect:
             reserved.add(centre)
+            reserved.update((x, y) for x in (0, self.width - 1)
+                            for y in (0, self.height - 1))
         origin = (centre[0] - width // 2, centre[1] - height // 2)
         queue = deque([origin])
         seen = {origin}
@@ -99,13 +106,48 @@ class MazeGenerator:
                 for x, mark in enumerate(row) if mark == "#"
             )
             if cells.isdisjoint(reserved):
-                return cells
+                if margin or self._edge_pattern_fits(cells):
+                    return cells
             for x, y in ((left - 1, top), (left + 1, top),
                          (left, top - 1), (left, top + 1)):
-                if 1 <= x <= max_x and 1 <= y <= max_y and (x, y) not in seen:
+                if (margin <= x <= max_x and margin <= y <= max_y
+                        and (x, y) not in seen):
                     seen.add((x, y))
                     queue.append((x, y))
         return frozenset()
+
+    def _edge_pattern_fits(self, cells: frozenset[tuple[int, int]]) -> bool:
+        """端に置いた42が通路を分断せず、必要なループを作れるか調べる。"""
+        # 字形から2マス先までを調べる。その外は障害物のない長方形で、
+        # 切り詰めた側には丸々2列（または2行）の通路とループが残る。
+        xs, ys = zip(*cells)
+        columns = range(max(0, min(xs) - 2), min(self.width, max(xs) + 3))
+        rows = range(max(0, min(ys) - 2), min(self.height, max(ys) + 3))
+        free = {
+            (x, y) for y in rows for x in columns if (x, y) not in cells
+        }
+        start = next(iter(free))
+        seen = {start}
+        stack = [start]
+        degree_sum = 0
+        dead_ends = 0
+        while stack:
+            x, y = stack.pop()
+            degree = 0
+            for point in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                if point in free:
+                    degree += 1
+                    if point not in seen:
+                        seen.add(point)
+                        stack.append(point)
+            degree_sum += degree
+            if degree == 1:
+                dead_ends += 1
+        if seen != free:
+            return False
+        # 連結グラフの独立ループ数は辺数 - 頂点数 + 1。
+        loops = degree_sum // 2 - len(free) + 1
+        return self.perfect or (loops >= 2 and dead_ends <= 2)
 
     def generate(self, *, next_maze: bool = False) -> None:
         """42を囲む壁を残して生成する。next_maze は同じ乱数列の次を使う。"""
