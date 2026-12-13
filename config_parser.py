@@ -59,7 +59,7 @@ def read_pairs(path: str) -> dict[str, str]:
                 if not line or line.startswith("#"):
                     continue
                 key, separator, value = line.partition("=")
-                key = key.strip()
+                key = key.strip().upper()
                 value = value.strip()
                 if not separator or not key or not value:
                     raise ConfigError(

@@ -1,4 +1,4 @@
-"""迷路生成モジュール(作成中)。"""
+"""迷路の生成と最短経路の探索。"""
 
 import random
 from collections import deque
@@ -8,6 +8,13 @@ EAST = 2
 SOUTH = 4
 WEST = 8
 ALL_WALLS = NORTH | EAST | SOUTH | WEST  # 15
+PATTERN_42 = (
+    "#...###",
+    "#.....#",
+    "###.###",
+    "..#.#..",
+    "..#.###",
+)
 
 
 class MazeGenerator:
@@ -20,7 +27,7 @@ class MazeGenerator:
         entry: tuple[int, int] | None = None,
         exit: tuple[int, int] | None = None,
         seed: int | None = None,
-        perfect: bool = True,
+        perfect: bool = False,
     ) -> None:
         """空の迷路(全部のマスに壁がある)を作る.
 
@@ -30,7 +37,7 @@ class MazeGenerator:
             entry: 入口の座標 (x, y)。省略すると左上。
             exit: 出口の座標 (x, y)。省略すると右下。
             seed: 乱数のシード。同じ数字なら、同じ迷路ができる。
-            perfect: True なら完全迷路(ループなし)。False なら行き止まりをなくす。
+            perfect: True なら完全迷路。False なら複数のループを作る。
 
         Raises:
             ValueError: 入口か出口が迷路の外にある、または同じ場所の場合。
@@ -44,20 +51,69 @@ class MazeGenerator:
                 raise ValueError(f"入口か出口が迷路の外です: {x},{y}")
         if self.entry == self.exit:
             raise ValueError("入口と出口は別の座標にしてください")
+        # 全ての内壁を開いた長方形でも、独立なループはこの数が上限。
+        if not perfect and (width - 1) * (height - 1) < 2:
+            raise ValueError("このサイズでは2つのループを作れません。"
+                             "サイズを広げるか PERFECT=True にしてください")
         self.solution = ""  # 最短の道("ESSE" のような文字)
         self.seed = seed
         self.perfect = perfect
+        self.pattern_cells = self._place_pattern()
         self._rng = random.Random(seed)
         self.grid: list[list[int]] = [
             [ALL_WALLS] * width for _ in range(height)
         ]
 
-    def generate(self) -> None:
-        """壁を壊して、全部のマスに行ける迷路を作る(穴掘り法)."""
-        self._rng = random.Random(self.seed)
+    def _place_pattern(self) -> frozenset[tuple[int, int]]:
+        """周囲に通路を1マス確保し、入口と出口を避けて中央付近に42を置く。"""
+        if not self.perfect and self.height >= 9:
+            # 「2」のくぼみを2マス幅にすると、その中でも折り返せる。
+            top, upper, middle, lower, bottom = PATTERN_42
+            tall = (top, upper, upper, middle, lower, lower, bottom)
+            cells = self._fit_pattern(tall)
+            if cells:
+                return cells
+        return self._fit_pattern(PATTERN_42)
+
+    def _fit_pattern(
+        self, pattern: tuple[str, ...]
+    ) -> frozenset[tuple[int, int]]:
+        """指定した字形が収まる位置を中央から順に探す。"""
+        width, height = len(pattern[0]), len(pattern)
+        max_x, max_y = self.width - width - 1, self.height - height - 1
+        if max_x < 1 or max_y < 1:
+            return frozenset()
+
+        centre = (self.width // 2, self.height // 2)
+        reserved = {self.entry, self.exit}
+        if not self.perfect:
+            reserved.add(centre)
+        origin = (centre[0] - width // 2, centre[1] - height // 2)
+        queue = deque([origin])
+        seen = {origin}
+        while queue:
+            left, top = queue.popleft()
+            cells = frozenset(
+                (left + x, top + y)
+                for y, row in enumerate(pattern)
+                for x, mark in enumerate(row) if mark == "#"
+            )
+            if cells.isdisjoint(reserved):
+                return cells
+            for x, y in ((left - 1, top), (left + 1, top),
+                         (left, top - 1), (left, top + 1)):
+                if 1 <= x <= max_x and 1 <= y <= max_y and (x, y) not in seen:
+                    seen.add((x, y))
+                    queue.append((x, y))
+        return frozenset()
+
+    def generate(self, *, next_maze: bool = False) -> None:
+        """42を囲む壁を残して生成する。next_maze は同じ乱数列の次を使う。"""
+        if not next_maze:
+            self._rng.seed(self.seed)
         self.grid = [[ALL_WALLS] * self.width for _ in range(self.height)]
         start = self.entry
-        visited = {start}  # 行ったマス
+        visited = {start} | self.pattern_cells
         stack = [start]  # 戻る道
         while stack:
             x, y = stack[-1]  # いるマス(戻る道の一番後ろ)
@@ -179,9 +235,13 @@ class MazeGenerator:
             direction: 壊す壁の向き(NORTH, EAST, SOUTH, WEST)。
 
         Raises:
-            ValueError: 隣のマスが迷路の外にある場合。
+            ValueError: 外壁または42のマスの壁を指定した場合。
         """
         # 隣のマスの場所(nx, ny)と、隣で壊す壁の向き(opposite)を決める
+        if not (0 <= x < self.width and 0 <= y < self.height):
+            raise ValueError("指定されたマスが迷路の外です")
+        if direction not in (NORTH, EAST, SOUTH, WEST):
+            raise ValueError("方角には NORTH, EAST, SOUTH, WEST を指定してください")
         nx = x
         ny = y
         if direction == EAST:
@@ -198,6 +258,8 @@ class MazeGenerator:
             opposite = SOUTH
         if not (0 <= nx < self.width and 0 <= ny < self.height):
             raise ValueError("迷路の外の壁は壊せません")
+        if (x, y) in self.pattern_cells or (nx, ny) in self.pattern_cells:
+            raise ValueError("42のマスの壁は壊せません")
         if self.grid[y][x] & direction:
             self.grid[y][x] -= direction
         if self.grid[ny][nx] & opposite:
@@ -308,19 +370,37 @@ class MazeGenerator:
         return found
 
     def _remove_dead_ends(self) -> None:
-        """行き止まりの壁を1枚ずつ壊して、行き止まりをなくす.
-
-        壊すと 3×3 の広場ができる壁は、壊さない。
-        """
+        """行き止まりを開き、独立なループを2つ以上作る。"""
+        loops = 0  # 穴掘り直後は木。内壁を1枚開くたびにループが1つ増える。
         for x, y in self.dead_end_cells():
             if self._wall_count(x, y) != 3:
                 continue
             choices = self._closed_neighbours(x, y)
             self._rng.shuffle(choices)
             for direction, nx, ny in choices:
-                saved = (self.grid[y][x], self.grid[ny][nx])
+                if (nx, ny) in self.pattern_cells:
+                    continue
                 self.open_wall(x, y, direction)
-                if self.has_open_area():
-                    self.grid[y][x], self.grid[ny][nx] = saved
-                else:
-                    break
+                loops += 1
+                break
+
+        if loops < 2:
+            for y in range(self.height):
+                for x in range(self.width):
+                    if (x, y) in self.pattern_cells:
+                        continue
+                    for direction, nx, ny in self._closed_neighbours(x, y):
+                        if (nx, ny) not in self.pattern_cells:
+                            self.open_wall(x, y, direction)
+                            loops += 1
+                            if loops == 2:
+                                return
+            raise ValueError("通路に2つのループを配置できません")
+
+        # 3×3の広場だけを分割する。中央とその北隣には他の通路が
+        # それぞれ3本・2本以上残り、左右からも迂回できる。
+        for top in range(self.height - 2):
+            for left in range(self.width - 2):
+                if self._is_open_block(left, top):
+                    self.grid[top + 1][left + 1] |= NORTH
+                    self.grid[top][left + 1] |= SOUTH
