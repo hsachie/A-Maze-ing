@@ -177,7 +177,6 @@ wheel には生成クラス、使い方の例、MIT ライセンスが含まれ�
 - [Python Packaging User Guide](https://packaging.python.org/)
 
 ### AI の使い方
-Codex は「42」の配置と表示、入出力のエラー処理、非完全迷路のループと行き止まりの処理、wheel の作成、検証に使いました。
 
 Claude Code（Anthropic）を、主に学習とレビューの補助として使いました。
 
