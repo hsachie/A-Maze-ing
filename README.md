@@ -227,6 +227,53 @@ print(gen.solution)
 
 `generate()` は指定したシードから迷路を作ります。`generate(next_maze=True)` は、同じ乱数列の次の迷路を作ります（メニューの再生成で使っています）。
 
+### ビルドから動作確認までの流れ
+
+ソースから `.whl` を作り直し、まっさらな仮想環境にインストールして動くことを確かめます。リポジトリのルートから、同じターミナルで順に実行します。
+
+**1. `.whl` をビルドする**
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+make install
+make package
+wheel_path="$PWD/mazegen-1.0.0-py3-none-any.whl"
+deactivate
+```
+
+**2. 新しい仮想環境にインストールする**
+
+`mktemp -d` で作った空のフォルダに移動するので、手元の `mazegen/` は読み込まれません。
+
+```sh
+check_dir=$(mktemp -d)
+cd "$check_dir"
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install "$wheel_path"
+```
+
+**3. 読み込み元と動作を確認する**
+
+```sh
+python3 - <<'PY'
+import mazegen
+from mazegen import MazeGenerator
+
+print("読み込み元:", mazegen.__file__)
+maze = MazeGenerator(20, 15, seed=42)
+maze.generate()
+path = maze.solve()
+assert path, "入口から出口までの経路が見つかりません"
+print("動作確認OK：入口から出口まで", len(path), "歩")
+PY
+
+deactivate
+```
+
+「読み込み元」のパスに `site-packages` が含まれていれば、インストールしたパッケージが使われています。元のフォルダには `cd -` で戻れます。
+
 ## ボーナス：行き止まりのない迷路
 
 `PERFECT=False` のとき、行き止まり（壁が3枚あるマス）のない迷路を作ります。
