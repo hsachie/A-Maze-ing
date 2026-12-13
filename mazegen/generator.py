@@ -157,13 +157,13 @@ class MazeGenerator:
                     queue.append((nx, ny))
         if goal not in came_from:
             raise ValueError("出口に行けません")
-        # 出口から入口へ、来た道を逆にたどる
+        # 出口から入口へ、来た道を逆にたどって letters に追加する(向きは逆順になる)
         letters: list[str] = []
         cell = goal
         while cell != start:
             cell, letter = came_from[cell]
             letters.append(letter)
-        letters.reverse()
+        letters.reverse()  # 入口からの順番に直す
         return "".join(letters)
 
     def _open_neighbours(
@@ -266,7 +266,7 @@ class MazeGenerator:
             self.grid[ny][nx] -= opposite
 
     def solution_cells(self) -> list[tuple[int, int]]:
-        """最短の道が通るマスの座標を、入口から順に返す.
+        """最短の道が通るマスの座標を、入口から順に返す(display.py,画面に表示する).
 
         Returns:
             入口から出口までの座標のリスト。
@@ -374,7 +374,7 @@ class MazeGenerator:
         loops = 0  # 穴掘り直後は木。内壁を1枚開くたびにループが1つ増える。
         for x, y in self.dead_end_cells():
             if self._wall_count(x, y) != 3:
-                continue
+                continue  # ↓の処理を飛ばして、次のマスへ
             choices = self._closed_neighbours(x, y)
             self._rng.shuffle(choices)
             for direction, nx, ny in choices:
